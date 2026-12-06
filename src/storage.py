@@ -1,6 +1,7 @@
 """
 SQLite/PostgreSQL存储模块 - 异步写入调用记录
 """
+import gzip
 import json
 import threading
 from pathlib import Path
@@ -8,6 +9,19 @@ from typing import Optional
 from datetime import date, timedelta
 
 from src.config import PostgreSQLConfig
+
+
+BODY_FIELDS = ("request_body", "response_body", "final_responses_body", "full_context")
+
+
+def compress_body(body: Optional[str]) -> Optional[bytes]:
+    """将报文文本压缩成可存入二进制字段的数据。"""
+    return gzip.compress(body.encode("utf-8"), compresslevel=6) if body is not None else None
+
+
+def decompress_body(body) -> Optional[str]:
+    """将数据库中的压缩报文还原为文本。"""
+    return gzip.decompress(bytes(body)).decode("utf-8") if body is not None else None
 
 
 class CallStorage:
@@ -133,7 +147,7 @@ class CallStorage:
             conn, cur = self._pg_conn() if self.postgresql else self._sqlite_conn()
             try:
                 if self.postgresql:
-                    cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS final_responses_body TEXT")
+                    cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS final_responses_body BYTEA")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS cached_hit_tokens INTEGER")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS cache_miss_tokens INTEGER")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS tokens_per_second REAL")
@@ -142,7 +156,7 @@ class CallStorage:
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS user_id INTEGER")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS api_key_id INTEGER")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS previous_response_id TEXT")
-                    cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS full_context TEXT")
+                    cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS full_context BYTEA")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS outbound_diagnostics JSON")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS is_internal_relay INTEGER NOT NULL DEFAULT 0")
                     cur.execute("ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS transport_status TEXT")
@@ -153,7 +167,7 @@ class CallStorage:
                     cur.execute("PRAGMA table_info(llm_calls)")
                     existing_columns = {row[1] for row in cur.fetchall()}
                     if "final_responses_body" not in existing_columns:
-                        cur.execute("ALTER TABLE llm_calls ADD COLUMN final_responses_body TEXT")
+                        cur.execute("ALTER TABLE llm_calls ADD COLUMN final_responses_body BLOB")
                     if "cached_hit_tokens" not in existing_columns:
                         cur.execute("ALTER TABLE llm_calls ADD COLUMN cached_hit_tokens INTEGER")
                     if "cache_miss_tokens" not in existing_columns:
@@ -171,7 +185,7 @@ class CallStorage:
                     if "previous_response_id" not in existing_columns:
                         cur.execute("ALTER TABLE llm_calls ADD COLUMN previous_response_id TEXT")
                     if "full_context" not in existing_columns:
-                        cur.execute("ALTER TABLE llm_calls ADD COLUMN full_context TEXT")
+                        cur.execute("ALTER TABLE llm_calls ADD COLUMN full_context BLOB")
                     if "outbound_diagnostics" not in existing_columns:
                         cur.execute("ALTER TABLE llm_calls ADD COLUMN outbound_diagnostics TEXT")
                     if "is_internal_relay" not in existing_columns:
@@ -611,12 +625,12 @@ class CallStorage:
                         -- 业务传输类型区分 HTTP 与 WebSocket；历史记录迁移后保持 NULL。
                         transport_type TEXT,
                         request_headers JSON,
-                        request_body TEXT,
+                        request_body BYTEA,
                         -- 最终发往上游模型的请求体大小，使用十进制 MB。
                         upstream_request_size_mb REAL,
                         response_headers JSON,
-                        response_body TEXT,
-                        final_responses_body TEXT,
+                        response_body BYTEA,
+                        final_responses_body BYTEA,
                         call_status TEXT,
                         last_activity_at TEXT,
                         duration_ms INTEGER,
@@ -630,7 +644,7 @@ class CallStorage:
                         user_id INTEGER,
                         api_key_id INTEGER,
                         previous_response_id TEXT,
-                        full_context TEXT,
+                        full_context BYTEA,
                         outbound_diagnostics JSON
                     )
                 """)
@@ -665,12 +679,12 @@ class CallStorage:
                         -- 业务传输类型区分 HTTP 与 WebSocket；历史记录迁移后保持 NULL。
                         transport_type TEXT,
                         request_headers TEXT,
-                        request_body TEXT,
+                        request_body BLOB,
                         -- 最终发往上游模型的请求体大小，使用十进制 MB。
                         upstream_request_size_mb REAL,
                         response_headers TEXT,
-                        response_body TEXT,
-                        final_responses_body TEXT,
+                        response_body BLOB,
+                        final_responses_body BLOB,
                         call_status TEXT,
                         last_activity_at TEXT,
                         duration_ms INTEGER,
@@ -684,7 +698,7 @@ class CallStorage:
                         user_id INTEGER,
                         api_key_id INTEGER,
                         previous_response_id TEXT,
-                        full_context TEXT,
+                        full_context BLOB,
                         outbound_diagnostics TEXT
                     )
                 """)
@@ -749,10 +763,10 @@ class CallStorage:
                 """,
                     call_id, timestamp, url, method,
                     json.dumps(request_headers, ensure_ascii=False),
-                    request_body,
+                    compress_body(request_body),
                     json.dumps(response_headers, ensure_ascii=False),
-                    response_body,
-                    final_responses_body,
+                    compress_body(response_body),
+                    compress_body(final_responses_body),
                     call_status,
                     duration_ms, tokens_input, tokens_output, cached_hit_tokens, cache_miss_tokens, tokens_per_second, token_source,
                     stream_type, first_token_ms,
@@ -778,10 +792,10 @@ class CallStorage:
                 """, (
                     call_id, timestamp, url, method,
                     json.dumps(request_headers, ensure_ascii=False),
-                    request_body,
+                    compress_body(request_body),
                     json.dumps(response_headers, ensure_ascii=False),
-                    response_body,
-                    final_responses_body,
+                    compress_body(response_body),
+                    compress_body(final_responses_body),
                     call_status,
                     duration_ms, tokens_input, tokens_output, cached_hit_tokens, cache_miss_tokens, tokens_per_second, token_source,
                     stream_type, first_token_ms,
@@ -791,6 +805,13 @@ class CallStorage:
                     is_internal_relay,
                 ))
                 await db.commit()
+
+    @staticmethod
+    def _decode_call(row: dict) -> dict:
+        for field in BODY_FIELDS:
+            if field in row:
+                row[field] = decompress_body(row[field])
+        return row
 
     async def get_calls(self, limit: int = 100, offset: int = 0) -> list:
         """查询调用记录"""
@@ -806,7 +827,7 @@ class CallStorage:
                     ORDER BY timestamp DESC
                     LIMIT $1 OFFSET $2
                 """, limit, offset)
-                return [dict(r) for r in rows]
+                return [self._decode_call(dict(r)) for r in rows]
             finally:
                 await conn.close()
         else:
@@ -820,7 +841,7 @@ class CallStorage:
                     LIMIT ? OFFSET ?
                 """, (limit, offset)) as cursor:
                     rows = await cursor.fetchall()
-                    return [dict(row) for row in rows]
+                    return [self._decode_call(dict(row)) for row in rows]
 
     async def get_call_count(self) -> int:
         """获取总调用次数"""
@@ -877,7 +898,7 @@ class CallStorage:
             except Exception:
                 pass
             try:
-                cur.execute("ALTER TABLE llm_calls ADD COLUMN final_responses_body TEXT")
+                cur.execute("ALTER TABLE llm_calls ADD COLUMN final_responses_body BYTEA")
             except Exception:
                 pass
             try:
@@ -919,7 +940,7 @@ class CallStorage:
             except Exception:
                 pass
             try:
-                db_cur.execute("ALTER TABLE llm_calls ADD COLUMN final_responses_body TEXT")
+                db_cur.execute("ALTER TABLE llm_calls ADD COLUMN final_responses_body BLOB")
             except Exception:
                 pass
             try:
@@ -1201,15 +1222,15 @@ class CallStorage:
         args = (
             call_id, timestamp, url, method, transport_type,
             json.dumps(request_headers, ensure_ascii=False),
-            request_body,
+            compress_body(request_body),
             json.dumps(response_headers, ensure_ascii=False),
-            response_body,
-            final_responses_body,
+            compress_body(response_body),
+            compress_body(final_responses_body),
             call_status,
             duration_ms, tokens_input, tokens_output, cached_hit_tokens, cache_miss_tokens, tokens_per_second, upstream_request_size_mb, token_source,
             stream_type, first_token_ms,
             original_model, overridden_model, user_id, api_key_id,
-            previous_response_id, full_context,
+            previous_response_id, compress_body(full_context),
             json.dumps(outbound_diagnostics, ensure_ascii=False)
             if outbound_diagnostics is not None else None,
             is_internal_relay,
@@ -1267,8 +1288,8 @@ class CallStorage:
         self._ensure_hot_path_indexes()
         args = (
             call_id, timestamp, url, method, transport_type,
-            json.dumps(request_headers, ensure_ascii=False), request_body,
-            json.dumps({}, ensure_ascii=False), "", None, "in_progress",
+            json.dumps(request_headers, ensure_ascii=False), compress_body(request_body),
+            json.dumps({}, ensure_ascii=False), compress_body(""), None, "in_progress",
             0, None, None, None, None, None, None,
             stream_type, None, original_model, overridden_model,
             user_id, api_key_id, previous_response_id, None, None,
@@ -1478,13 +1499,13 @@ class CallStorage:
         self._ensure_hot_path_indexes()
         args = (
             url, method,
-            json.dumps(request_headers, ensure_ascii=False), request_body,
-            json.dumps(response_headers, ensure_ascii=False), response_body,
-            final_responses_body, call_status, duration_ms,
+            json.dumps(request_headers, ensure_ascii=False), compress_body(request_body),
+            json.dumps(response_headers, ensure_ascii=False), compress_body(response_body),
+            compress_body(final_responses_body), call_status, duration_ms,
             tokens_input, tokens_output, cached_hit_tokens, cache_miss_tokens,
             tokens_per_second, token_source, stream_type, first_token_ms,
             original_model, overridden_model, user_id, api_key_id,
-            previous_response_id, full_context,
+            previous_response_id, compress_body(full_context),
             json.dumps(outbound_diagnostics, ensure_ascii=False)
             if outbound_diagnostics is not None else None,
             is_internal_relay, last_activity_at,
@@ -1594,12 +1615,7 @@ class CallStorage:
                 cur.execute(sql, (call_id, api_key_id))
                 row = cur.fetchone()
                 if row:
-                    return {
-                        "request_body": row[0],
-                        "response_body": row[1],
-                        "final_responses_body": row[2],
-                        "full_context": row[3]
-                    }
+                    return self._decode_call(dict(zip(BODY_FIELDS, row)))
                 return None
             finally:
                 self._pg_close(conn, cur)
@@ -1609,7 +1625,7 @@ class CallStorage:
                 cur.execute(sql, (call_id, api_key_id))
                 row = cur.fetchone()
                 if row:
-                    return dict(row)
+                    return self._decode_call(dict(row))
                 return None
             finally:
                 self._sqlite_close(conn, cur)

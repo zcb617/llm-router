@@ -3919,6 +3919,7 @@ class LLMRouterAddon:
                         row_dict = dict(zip([d.name for d in cur.description], row))
                     else:
                         row_dict = dict(row)
+                    row_dict = self.storage._decode_call(row_dict)
                     flow.response = http.Response.make(
                         200,
                         json.dumps(row_dict, ensure_ascii=False).encode("utf-8"),

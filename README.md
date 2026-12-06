@@ -102,6 +102,16 @@ python scripts/init_database.py config.yaml
 4. 创建默认管理员账号 `admin / admin`
 5. 标记数据库版本，支持后续增量升级
 
+### 旧数据库报文压缩转换
+
+升级已有数据库时，先停止 llm-router 并备份数据库，再运行一次：
+
+```bash
+python scripts/compress_llm_calls.py config.yaml
+```
+
+脚本将已有调用的四个报文字段转换为 GZIP 二进制数据，在同一事务中完成；转换成功后再启动新版本。PostgreSQL 转换会重写表，需要提前确认磁盘空间。全新初始化的数据库无需运行此脚本。Token 统计字段保持不变。
+
 ### 第五步：启动代理
 
 ```bash
@@ -253,10 +263,10 @@ CREATE TABLE llm_calls (
     url TEXT NOT NULL,                   -- 原始请求 URL
     method TEXT,                         -- HTTP 方法
     request_headers TEXT,                -- 请求头 (JSON)
-    request_body TEXT,                   -- 请求体
+    request_body BLOB,                   -- GZIP 压缩的请求体
     response_headers TEXT,               -- 响应头 (JSON)
-    response_body TEXT,                  -- 响应体
-    final_responses_body TEXT,           -- 协议转换后的响应体
+    response_body BLOB,                  -- GZIP 压缩的响应体
+    final_responses_body BLOB,           -- GZIP 压缩的协议转换后响应体
     call_status TEXT,                    -- 调用结果: success / failed
     duration_ms INTEGER,                 -- 耗时 (毫秒)
     tokens_input INTEGER,                -- 输入 token
@@ -272,7 +282,7 @@ CREATE TABLE llm_calls (
     user_id INTEGER,                     -- 用户 ID
     api_key_id INTEGER,                  -- API Key ID
     previous_response_id TEXT,           -- Responses API 上下文
-    full_context TEXT                    -- 完整上下文
+    full_context BLOB                    -- GZIP 压缩的完整上下文
 );
 ```
 
@@ -286,7 +296,7 @@ CREATE TABLE llm_calls (
 - `model_upstream_routes` — 多上游路由
 - `schema_version` — 数据库版本标记
 
-数据库初始化由 `scripts/init_database.py` 统一管理，支持 SQLite 和 PostgreSQL，支持增量升级。
+以上为 SQLite 类型；PostgreSQL 中四个报文字段的类型为 `BYTEA`。数据库初始化由 `scripts/init_database.py` 统一管理，支持 SQLite 和 PostgreSQL，支持增量升级。
 
 ## 项目结构
 

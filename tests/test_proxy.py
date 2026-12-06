@@ -1673,6 +1673,8 @@ def test_sqlite_transport_type_migration_storage_and_calls_api(tmp_path, monkeyp
     detail_response = json.loads(detail_flow.response["content"])
     assert detail_response["method"] == "GET"
     assert detail_response["transport_type"] == "websocket"
+    assert detail_response["request_body"] == '{"type":"response.create"}'
+    assert detail_response["response_body"] == '{"type":"response.completed"}'
     storage.close()
 
 

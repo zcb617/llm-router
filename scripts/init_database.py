@@ -109,10 +109,10 @@ PG_TABLES = [
             -- 业务传输类型区分 HTTP 与 WebSocket。
             transport_type TEXT,
             request_headers JSON,
-            request_body TEXT,
+            request_body BYTEA,
             response_headers JSON,
-            response_body TEXT,
-            final_responses_body TEXT,
+            response_body BYTEA,
+            final_responses_body BYTEA,
             call_status TEXT,
             last_activity_at TEXT,
             duration_ms INTEGER,
@@ -130,7 +130,7 @@ PG_TABLES = [
             user_id INTEGER,
             api_key_id INTEGER,
             previous_response_id TEXT,
-            full_context TEXT,
+            full_context BYTEA,
             outbound_diagnostics JSON
         )
     """),
@@ -279,10 +279,10 @@ SQLITE_TABLES = [
             -- 业务传输类型区分 HTTP 与 WebSocket。
             transport_type TEXT,
             request_headers TEXT,
-            request_body TEXT,
+            request_body BLOB,
             response_headers TEXT,
-            response_body TEXT,
-            final_responses_body TEXT,
+            response_body BLOB,
+            final_responses_body BLOB,
             call_status TEXT,
             last_activity_at TEXT,
             duration_ms INTEGER,
@@ -300,7 +300,7 @@ SQLITE_TABLES = [
             user_id INTEGER,
             api_key_id INTEGER,
             previous_response_id TEXT,
-            full_context TEXT,
+            full_context BLOB,
             outbound_diagnostics TEXT
         )
     """),

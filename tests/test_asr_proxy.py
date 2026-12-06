@@ -407,7 +407,7 @@ def test_asr_status_is_recorded_if_response_content_cannot_be_decoded():
 def test_asr_log_round_trips_through_existing_sqlite_storage(tmp_path):
     import sqlite3
     from scripts.init_database import SQLITE_TABLES
-    from src.storage import CallStorage
+    from src.storage import CallStorage, decompress_body
 
     db_path = tmp_path / "calls.sqlite"
     with sqlite3.connect(db_path) as conn:
@@ -421,9 +421,9 @@ def test_asr_log_round_trips_through_existing_sqlite_storage(tmp_path):
     storage.save_call_with_user(**addon.saved_calls[0])
     with sqlite3.connect(db_path) as conn:
         row = conn.execute("SELECT request_body, response_body, outbound_diagnostics, user_id, api_key_id, url, upstream_request_size_mb FROM llm_calls").fetchone()
-    assert json.loads(row[0])["files"][0]["detected_format"] == "wav"
-    assert "audio_not_saved" not in row[0]
-    assert row[1] == '{"error":"upstream failure"}'
+    assert json.loads(decompress_body(row[0]))["files"][0]["detected_format"] == "wav"
+    assert "audio_not_saved" not in decompress_body(row[0])
+    assert decompress_body(row[1]) == '{"error":"upstream failure"}'
     assert json.loads(row[2])["response_status"] == 502
     assert row[3:5] == (42, 7)
     assert row[5] == "https://chatgpt.com/backend-api/transcribe"
