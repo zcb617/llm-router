@@ -56,6 +56,108 @@ def test_build_headers_fingerprint(monkeypatch, tmp_path: Path):
     assert d["x-client-request-id"] == "request-1"
     assert d["User-Agent"].startswith(f"{CODEX_ORIGINATOR}/{CODEX_CLI_VERSION} ")
     assert build_codex_user_agent().startswith(f"{CODEX_ORIGINATOR}/{CODEX_CLI_VERSION} ")
+    assert "x-codex-exclude" not in d
+    assert "x-codex-exclude-stream-fields" not in d
+    assert "x-codex-beta-features" not in d
+    assert "x-codex-routing-hint" not in d
+    assert "x-codex-window-id" not in d
+    assert "x-codex-turn-metadata" not in d
+
+
+def test_build_headers_responses_fingerprint(monkeypatch, tmp_path: Path):
+    """校验 /v1/responses 出站补齐的 6 个头取值，以及 x-client-request-id 仍用传入的 request_id。"""
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "installation_id").write_text("install-fixed", encoding="utf-8")
+
+    mgr = CodexCliAuthManager()
+    headers = mgr.build_full_headers(
+        host="chatgpt.com",
+        access_token="tok-abc",
+        account_id="acct-1",
+        is_fedramp_account=False,
+        session_id="sess-1",
+        thread_id="thread-1",
+        request_id="request-1",
+        stream=True,
+        forward_model=" gpt-6.3-astra ",
+        turn_id="turn-9",
+        include_responses_headers=True,
+        include_turn_metadata=True,
+    )
+    d = dict(headers)
+    assert d["x-codex-exclude"] == "tools,usage.attribution"
+    assert d["x-codex-exclude-stream-fields"] == "delta.sequence_number,reasoning.added.encrypted_content"
+    assert d["x-codex-beta-features"] == "remote_compaction_v2"
+    assert d["x-codex-routing-hint"] == "model=gpt-6.3-astra"
+    assert d["x-codex-window-id"] == "sess-1"
+    assert d["x-client-request-id"] == "request-1"
+    assert json.loads(d["x-codex-turn-metadata"]) == {
+        "installation_id": "install-fixed",
+        "session_id": "sess-1",
+        "thread_id": "thread-1",
+        "turn_id": "turn-9",
+        "window_id": "sess-1",
+        "request_kind": "turn",
+    }
+
+
+def test_build_headers_search_only_turn_metadata(monkeypatch, tmp_path: Path):
+    """校验 /alpha/search 只补 x-codex-turn-metadata，不带 responses 那 5 个头。"""
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "installation_id").write_text("install-fixed", encoding="utf-8")
+
+    mgr = CodexCliAuthManager()
+    headers = mgr.build_full_headers(
+        host="chatgpt.com",
+        access_token="tok-abc",
+        account_id="acct-1",
+        is_fedramp_account=False,
+        session_id="sess-1",
+        thread_id="thread-1",
+        request_id="request-1",
+        stream=True,
+        forward_model="gpt-6.3-astra",
+        turn_id="turn-9",
+        include_responses_headers=False,
+        include_turn_metadata=True,
+    )
+    d = dict(headers)
+    assert "x-codex-exclude" not in d
+    assert "x-codex-exclude-stream-fields" not in d
+    assert "x-codex-beta-features" not in d
+    assert "x-codex-routing-hint" not in d
+    assert "x-codex-window-id" not in d
+    meta = json.loads(d["x-codex-turn-metadata"])
+    assert meta["installation_id"] == "install-fixed"
+    assert meta["request_kind"] == "turn"
+
+
+def test_build_headers_routing_hint_omitted_without_model(monkeypatch, tmp_path: Path):
+    """校验模型名为空白、session 为空时不发 routing-hint、window-id 和 turn-metadata。"""
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    (tmp_path / "codex").mkdir()
+
+    mgr = CodexCliAuthManager()
+    headers = mgr.build_full_headers(
+        host="chatgpt.com",
+        access_token="tok-abc",
+        account_id="acct-1",
+        is_fedramp_account=False,
+        session_id="",
+        thread_id="thread-1",
+        request_id="request-1",
+        stream=True,
+        forward_model="  ",
+        include_responses_headers=True,
+        include_turn_metadata=False,
+    )
+    d = dict(headers)
+    assert "x-codex-routing-hint" not in d
+    assert "x-codex-window-id" not in d
+    assert "x-codex-turn-metadata" not in d
+    assert d["x-codex-exclude"] == "tools,usage.attribution"
 
 
 def test_prompt_cache_affinity_reuses_only_same_account_and_key():

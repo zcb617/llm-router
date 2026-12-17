@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 import httpx
 
 # Fixed Codex CLI fingerprint version (must match real codex_cli_rs clients).
-CODEX_CLI_VERSION = "0.169.0"
+CODEX_CLI_VERSION = "0.178.0"
 CODEX_ORIGINATOR = "codex_cli_rs"
 # Default when ~/.codex/config.toml has no openai_base_url (Codex ChatGPT OAuth).
 # Source: model-provider-info CHATGPT_CODEX_BASE_URL + AuthMode::Chatgpt branch.
@@ -670,7 +670,17 @@ class CodexCliAuthManager:
         thread_id: str,
         request_id: str,
         stream: bool = True,
+        forward_model: str = "",
+        turn_id: str = "",
+        include_responses_headers: bool = False,
+        include_turn_metadata: bool = False,
     ) -> list[tuple[str, str]]:
+        """组装 Codex CLI OAuth 出站请求头。
+
+        HTTP /v1/responses 在既有指纹头之后补齐 exclude、beta、routing、window；
+        需要时再附带六键 x-codex-turn-metadata。四个新参数默认关闭，
+        未传入时头集合与原来一致。
+        """
         headers: list[tuple[str, str]] = [
             ("Host", host),
             ("Accept-Encoding", "gzip, deflate, br"),
@@ -691,6 +701,30 @@ class CodexCliAuthManager:
         if thread_id:
             headers.append(("thread-id", thread_id))
         headers.append(("x-client-request-id", request_id))
+        if include_responses_headers:
+            headers.append(("x-codex-exclude", "tools,usage.attribution"))
+            headers.append((
+                "x-codex-exclude-stream-fields",
+                "delta.sequence_number,reasoning.added.encrypted_content",
+            ))
+            headers.append(("x-codex-beta-features", "remote_compaction_v2"))
+            if forward_model.strip():
+                headers.append(("x-codex-routing-hint", "model=" + forward_model.strip()))
+            if session_id:
+                headers.append(("x-codex-window-id", session_id))
+        if include_turn_metadata:
+            turn_metadata = {
+                "installation_id": self.get_or_create_installation_id(),
+                "session_id": session_id,
+                "thread_id": thread_id,
+                "turn_id": turn_id,
+                "window_id": session_id,
+                "request_kind": "turn",
+            }
+            headers.append((
+                "x-codex-turn-metadata",
+                json.dumps(turn_metadata, ensure_ascii=True, separators=(",", ":")),
+            ))
         return [(k, _ascii_header_value(v) if k != "Authorization" else v) for k, v in headers]
 
     def build_client_metadata(

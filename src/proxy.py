@@ -2396,8 +2396,12 @@ class LLMRouterAddon:
                 is_fedramp_account=snap.is_fedramp_account,
                 session_id=session_id,
                 thread_id=thread_id,
-                request_id=captured_req.call_id,
+                request_id=thread_id,
                 stream=stream,
+                forward_model=forward_model,
+                turn_id=str(client_metadata.get("turn_id") or ""),
+                include_responses_headers=not search_request,
+                include_turn_metadata=True,
             )
             req_data = req_body.encode("utf-8")
             self._apply_ordered_headers_to_flow(flow, req_headers)
