@@ -170,17 +170,18 @@ def test_build_models_response_uses_sorted_routable_model_keys():
     }
 
 
-def test_request_models_returns_openai_compatible_list_without_forwarding():
+@pytest.mark.parametrize("path", ["/v1/models", "/models"])
+def test_request_models_returns_openai_compatible_list_without_forwarding(path):
     addon = LLMRouterAddon.__new__(LLMRouterAddon)
     addon._model_cache = {"router-model": {}}
 
     def unexpected_api_key_verification(_api_key):
-        raise AssertionError("/v1/models should not verify an API key")
+        raise AssertionError("public models requests should not verify an API key")
 
     addon._verify_api_key_cached = unexpected_api_key_verification
     flow = _make_flow()
-    flow.request.url = "http://router.test/v1/models?available=true"
-    flow.request.path = "/v1/models?available=true"
+    flow.request.url = f"http://router.test{path}?available=true"
+    flow.request.path = f"{path}?available=true"
     flow.request.method = "GET"
     flow.request.headers.pop("Authorization")
     flow.request.content = b""
@@ -213,7 +214,8 @@ def test_request_models_returns_openai_compatible_list_without_forwarding():
     "query",
     ["client_version=0.123.4&trace=a%2Bb&client_version=other", "trace=first&client_version="],
 )
-def test_codex_models_request_forwards_to_fixed_upstream(status, body, query):
+@pytest.mark.parametrize("path", ["/v1/models", "/models"])
+def test_codex_models_request_forwards_to_fixed_upstream(status, body, query, path):
     addon = LLMRouterAddon.__new__(LLMRouterAddon)
     addon._model_cache = {"router-model": {"target_base_url": "https://other.example"}}
     checked_keys = []
@@ -228,8 +230,8 @@ def test_codex_models_request_forwards_to_fixed_upstream(status, body, query):
         "chatgpt-account-id": "chatgpt-account",
         "If-None-Match": '"catalog-etag"',
     })
-    flow.request.url = f"https://router.test/router-key/v1/models?{query}"
-    flow.request.path = f"/v1/models?{query}"
+    flow.request.url = f"https://router.test/router-key{path}?{query}"
+    flow.request.path = f"{path}?{query}"
     flow.request.method = "GET"
     flow.request.content = b""
     flow.response = None
@@ -261,20 +263,21 @@ def test_codex_models_request_forwards_to_fixed_upstream(status, body, query):
 
 
 @pytest.mark.parametrize(
-    "url",
+    "prefix,query",
     [
-        "https://router.test/v1/models?client_version=0.123.4",
-        "https://router.test/router-key/v1/models?available=true",
-        "https://router.test/router-key/v1/models?not_client_version=0.123.4",
+        ("", "client_version=0.123.4"),
+        ("/router-key", "available=true"),
+        ("/router-key", "not_client_version=0.123.4"),
     ],
 )
-def test_other_models_requests_keep_local_response(url):
+@pytest.mark.parametrize("path", ["/v1/models", "/models"])
+def test_other_models_requests_keep_local_response(prefix, query, path):
     addon = LLMRouterAddon.__new__(LLMRouterAddon)
     addon._model_cache = {"router-model": {}}
     addon._verify_api_key_cached = lambda _key: {"user_id": 42, "id": 7}
     flow = _make_flow()
-    flow.request.url = url
-    flow.request.path = "/v1/models"
+    flow.request.url = f"https://router.test{prefix}{path}?{query}"
+    flow.request.path = path
     flow.request.method = "GET"
     flow.request.content = b""
 
@@ -285,12 +288,13 @@ def test_other_models_requests_keep_local_response(url):
     assert flow.metadata["local_response"] is True
 
 
-def test_codex_models_request_rejects_invalid_url_key():
+@pytest.mark.parametrize("path", ["/v1/models", "/models"])
+def test_codex_models_request_rejects_invalid_url_key(path):
     addon = LLMRouterAddon.__new__(LLMRouterAddon)
     addon._verify_api_key_cached = lambda _key: None
     flow = _make_flow()
-    flow.request.url = "https://router.test/invalid-key/v1/models?client_version=0.123.4"
-    flow.request.path = "/v1/models?client_version=0.123.4"
+    flow.request.url = f"https://router.test/invalid-key{path}?client_version=0.123.4"
+    flow.request.path = f"{path}?client_version=0.123.4"
     flow.request.method = "GET"
     flow.request.content = b""
 

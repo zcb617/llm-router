@@ -1242,7 +1242,7 @@ class LLMRouterAddon:
         # === OpenAI 兼容模型列表接口（公开访问） ===
         request_url = urlparse(flow.request.url)
         request_path = request_url.path
-        if flow.request.method == "GET" and request_path == "/v1/models":
+        if flow.request.method == "GET" and request_path in {"/v1/models", "/models"}:
             if (
                 url_api_key is not None
                 and "client_version" in parse_qs(request_url.query, keep_blank_values=True)
