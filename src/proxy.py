@@ -1041,7 +1041,7 @@ class LLMRouterAddon:
             "batches",
             "fine_tuning",
         }
-        if first in reserved_paths:
+        if first in reserved_paths or (parsed.path == "/codex/responses" and request.method == "GET"):
             return None
 
         remaining = "/" + parts[2] if len(parts) == 3 else "/"
@@ -1049,6 +1049,7 @@ class LLMRouterAddon:
             remaining == "/"
             or remaining == "/v1"
             or remaining.startswith("/v1/")
+            or (remaining == "/codex/responses" and request.method == "GET")
             or remaining == "/responses"
             or remaining == "/messages"
             or remaining == "/chat/completions"
@@ -1355,7 +1356,7 @@ class LLMRouterAddon:
             handshake_model = "codex-auto-review"
         has_codex_responses_websocket_intent = (
             flow.request.method == "GET"
-            and request_path == "/v1/responses"
+            and request_path in {"/v1/responses", "/v1/codex/responses", "/codex/responses"}
             and (
                 handshake_model.lower().startswith("gpt")
                 or handshake_model.lower() == "codex-auto-review"

@@ -1158,6 +1158,13 @@ def test_codex_websocket_network_error_preserves_completed_business_status():
     assert saved_payloads[0]["_call_save_operation"] == "finalize"
 
 
+def test_codex_websocket_path_without_key_preserves_codex_prefix():
+    request = SimpleNamespace(method="GET", url="https://router.test/codex/responses")
+    assert LLMRouterAddon._extract_url_api_key(request) is None
+    assert request.url == "https://router.test/codex/responses"
+
+
+@pytest.mark.parametrize("path", ["/v1/responses", "/v1/codex/responses", "/codex/responses"])
 @pytest.mark.parametrize(
     ("model", "account_id", "expected_route", "guardian", "with_hint"),
     [
@@ -1169,7 +1176,7 @@ def test_codex_websocket_network_error_preserves_completed_business_status():
     ],
 )
 def test_codex_websocket_handshake_routes_models(
-    model, account_id, expected_route, guardian, with_hint, monkeypatch
+    model, account_id, expected_route, guardian, with_hint, path, monkeypatch
 ):
     addon = _make_addon_for_route_tests()
     addon._model_cache = {
@@ -1207,8 +1214,8 @@ def test_codex_websocket_handshake_routes_models(
     flow = _make_flow(headers)
     if account_id:
         flow.request.headers["chatgpt-account-id"] = account_id
-    flow.request.url = "https://router.test/router-key/v1/responses"
-    flow.request.path = "/v1/responses"
+    flow.request.url = f"https://router.test/router-key{path}"
+    flow.request.path = path
     flow.request.method = "GET"
     flow.request.content = b""
     flow.response = None
